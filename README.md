@@ -1,6 +1,6 @@
 # Shardspark — a mini‑FSDP you can actually read
 
-**Shardspark** is a teaching‑grade, single‑node mini‑FSDP wrapper for PyTorch that implements the core ideas of Fully Sharded Data Parallel in ~200 lines:
+A single‑node mini‑FSDP wrapper for PyTorch that implements the core ideas of Fully Sharded Data Parallel in ~200 lines:
 
 - Per‑module parameter flattening
 - All‑gather full params before forward; discard back to local shard after
