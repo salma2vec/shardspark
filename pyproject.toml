@@ -1,0 +1,15 @@
+[project]
+name = "shardspark"
+version = "0.1.0"
+authors = [{ name = "Your Name", email = "dev@example.com" }]
+description = "A teaching‑grade mini‑FSDP wrapper for PyTorch (single‑node multi‑GPU)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.2",
+  "numpy",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
