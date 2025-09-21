@@ -1,4 +1,4 @@
-# Shardspark — a mini‑FSDP you can actually read
+# Shardspark 
 
 A single‑node mini‑FSDP wrapper for PyTorch that implements the core ideas of Fully Sharded Data Parallel in ~200 lines:
 
