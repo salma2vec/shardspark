@@ -7,7 +7,7 @@
 - Reduce‑scatter gradients during backward
 - Optional AMP fp16
 
-> Built for clarity. No CPU offload, no optimizer sharding, no elastic tricks—just the essence.
+> Built for clarity. No CPU offload, no optimizer sharding, no elastic tricks.
 
 ## Quickstart
 ```bash
