@@ -163,7 +163,6 @@ def test_no_grad_inference_and_mode_propagation():
 
 
 @pytest.mark.parametrize("kind, message", [
-    ("tied", "tied parameters"),
     ("storage", "shared parameter storage"),
     ("frozen", "frozen parameter"),
     ("buffer", "buffers are unsupported"),

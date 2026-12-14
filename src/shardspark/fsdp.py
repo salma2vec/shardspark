@@ -101,7 +101,7 @@ class FSDP(nn.Module):
     The wrapped module is consumed: its original parameter storage is replaced
     with meta tensors, and only ``flat_shard`` is registered on this wrapper.
 
-    Supported: dense, untied, trainable float32/float64 CPU parameters; no
+    Supported: dense, identity-tied or untied, trainable float32/float64 CPU parameters; no
     buffers; positional CPU tensor inputs; one tensor output; all parameters
     participating in each forward. Gradient accumulation uses one backward per
     microbatch. The module's forward must be side-effect free and replayable.
@@ -121,6 +121,8 @@ class FSDP(nn.Module):
 
         parameters = []
         specs = []
+        aliases = []
+        unique_parameters = []
         error = None
         try:
             if self._group is not None and dist.get_backend(self._group) != "gloo":
@@ -134,7 +136,7 @@ class FSDP(nn.Module):
             parameters = list(module.named_parameters(remove_duplicate=False))
             if not parameters:
                 raise ValueError("the module has no parameters")
-            identities, storage_pointers = set(), set()
+            identities, storage_pointers = {}, set()
             dtypes = set()
             offset = 0
             for name, parameter in parameters:
@@ -147,9 +149,13 @@ class FSDP(nn.Module):
                 if not parameter.is_contiguous() or not parameter.numel():
                     raise ValueError("parameters must be nonempty and contiguous")
                 pointer = parameter.untyped_storage().data_ptr()
-                if id(parameter) in identities or pointer in storage_pointers:
-                    raise ValueError("tied parameters or shared parameter storage are unsupported")
-                identities.add(id(parameter))
+                if id(parameter) in identities:
+                    aliases.append((name, identities[id(parameter)]))
+                    continue
+                if pointer in storage_pointers:
+                    raise ValueError("distinct parameters with shared parameter storage are unsupported")
+                identities[id(parameter)] = name
+                unique_parameters.append((name, parameter))
                 storage_pointers.add(pointer)
                 dtypes.add(parameter.dtype)
                 specs.append(_ParameterSpec(name, tuple(parameter.shape), offset, parameter.numel()))
@@ -167,21 +173,28 @@ class FSDP(nn.Module):
 
         signature = [(s.name, s.shape, s.numel) for s in specs]
         dtype_name = str(parameters[0][1].dtype) if parameters else None
-        self._contract("construct", error, (signature, dtype_name))
+        self._contract("construct", error, (signature, dtype_name, aliases))
         self._specs = tuple(specs)
+        self._aliases = tuple(aliases)
         self.numel = sum(s.numel for s in specs)
         self.shard_size = math.ceil(self.numel / self.world_size)
         self.padded_numel = self.shard_size * self.world_size
         self.local_numel = max(0, min(self.shard_size, self.numel - self.rank * self.shard_size))
         self._dtype = parameters[0][1].dtype
         flat = torch.zeros(self.padded_numel, dtype=self._dtype)
-        flat[:self.numel].copy_(torch.cat([p.detach().reshape(-1) for _, p in parameters]))
+        flat[:self.numel].copy_(torch.cat([p.detach().reshape(-1) for _, p in unique_parameters]))
         if self.world_size > 1:
             dist.broadcast(flat, src=0, group=self._group)
         self.flat_shard = nn.Parameter(flat.chunk(self.world_size)[self.rank].clone())
         # Not registered as a child: optimizers/state_dict must see only the
         # local shard, not even the template's storage-free meta parameters.
         object.__setattr__(self, "_template", module.to(device="meta"))
+        # Module._apply may replace a tied Parameter separately in child modules.
+        # Rebind aliases so forward identity tests see the original tie graph.
+        for alias, canonical in self._aliases:
+            parent, _, leaf = alias.rpartition(".")
+            target = self._template.get_submodule(parent) if parent else self._template
+            target._parameters[leaf] = self._template.get_parameter(canonical)
         self.train(module.training)
 
     def _contract(self, operation, error=None, details=None):
@@ -228,6 +241,8 @@ class FSDP(nn.Module):
         }
         if call.gathers == 1 and torch.is_grad_enabled():
             call.parameter_nodes = {name: p.grad_fn for name, p in parameters.items()}
+        for alias, canonical in self._aliases:
+            parameters[alias] = parameters[canonical]
         version = full._version
         output = functional_call(self._template, parameters, inputs, tie_weights=False, strict=True)
         if full._version != version:
