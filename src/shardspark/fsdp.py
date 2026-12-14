@@ -23,6 +23,7 @@ from torch.func import functional_call
 from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
 from ._collectives import all_gather_shards, reduce_scatter_mean
+from ._tree import map_tree, tensor_leaves, tree_signature
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,7 @@ class FSDP(nn.Module):
     with meta tensors, and only ``flat_shard`` is registered on this wrapper.
 
     Supported: dense, identity-tied or untied, trainable float32/float64 CPU parameters; no
-    buffers; positional CPU tensor inputs; one tensor output; all parameters
+    buffers; CPU tensor trees and scalar keyword arguments; one tensor output; all parameters
     participating in each forward. Gradient accumulation uses one backward per
     microbatch. The module's forward must be side-effect free and replayable.
     Torch CPU RNG (e.g. dropout) is preserved during recomputation.
@@ -234,7 +235,7 @@ class FSDP(nn.Module):
             self._template.train(mode)
         return self
 
-    def _functional_forward(self, shard, call, *inputs):
+    def _functional_forward(self, shard, call, inputs, kwargs):
         full = _Gather.apply(shard, self, call)
         parameters = {
             s.name: full.narrow(0, s.offset, s.numel).view(s.shape) for s in self._specs
@@ -244,7 +245,10 @@ class FSDP(nn.Module):
         for alias, canonical in self._aliases:
             parameters[alias] = parameters[canonical]
         version = full._version
-        output = functional_call(self._template, parameters, inputs, tie_weights=False, strict=True)
+        output = functional_call(self._template, parameters,
+                                 map_tree(inputs, lambda tensor: tensor),
+                                 map_tree(kwargs, lambda tensor: tensor),
+                                 tie_weights=False, strict=True)
         if full._version != version:
             raise ValueError("forward must not mutate parameters")
         if not isinstance(output, torch.Tensor):
@@ -269,14 +273,16 @@ class FSDP(nn.Module):
         error = None
         if self._pending is not None:
             error = "finish backward before the next forward (accumulate one microbatch at a time)"
-        elif kwargs or not inputs or any(not isinstance(x, torch.Tensor) for x in inputs):
-            error = "use one or more positional tensor inputs; keyword/nested inputs are unsupported"
-        elif any(x.device.type != "cpu" for x in inputs):
-            error = "inputs must be CPU tensors"
         elif torch.is_autocast_enabled("cpu"):
             error = "autocast/mixed precision is unsupported"
-        signature = [(tuple(x.shape), str(x.dtype), x.requires_grad)
-                     for x in inputs if isinstance(x, torch.Tensor)]
+        signature = None
+        try:
+            inputs, kwargs = map_tree((inputs, kwargs), lambda tensor: tensor)
+            if not tensor_leaves((inputs, kwargs)):
+                raise ValueError("at least one tensor input is required")
+            signature = tree_signature((inputs, kwargs))
+        except (ValueError, TypeError, RuntimeError) as exc:
+            error = str(exc)
         tracking = torch.is_grad_enabled()
         self._contract("forward", error, (signature, tracking, self.training))
         call = _Call(self.flat_shard._version)
@@ -286,14 +292,14 @@ class FSDP(nn.Module):
             if tracking:
                 with set_checkpoint_early_stop(False):
                     output = checkpoint(
-                        self._functional_forward, self.flat_shard, call, *inputs,
+                        self._functional_forward, self.flat_shard, call, inputs, kwargs,
                         use_reentrant=False, preserve_rng_state=True
                     )
                 unused = self._unused_parameters(output, call.parameter_nodes)
                 if unused:
                     raise ValueError("every parameter must participate in forward; unused: " + ", ".join(unused))
             else:
-                output = self._functional_forward(self.flat_shard, call, *inputs)
+                output = self._functional_forward(self.flat_shard, call, inputs, kwargs)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         finally:
