@@ -11,8 +11,9 @@ or peak-memory benchmark, and does not claim production FSDP performance.
 
 ## Install and run
 
-Requires Python 3.10+ and PyTorch 2.5+. CI pins Python 3.11, CPU PyTorch 2.15.0 and
-pytest 9.2.0; other versions are not covered by that CI configuration.
+Requires Python 3.10+, PyTorch 2.5+ and NumPy 1.26+ (used internally by PyTorch's
+object-collective metadata exchange). CI pins Python 3.11, CPU PyTorch 2.15.0,
+NumPy 2.2.6 and pytest 9.2.0; other versions are not covered by that configuration.
 
 ```bash
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
