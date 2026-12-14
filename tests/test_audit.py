@@ -1,6 +1,6 @@
 import torch
 from shardspark import FSDP
-from shardspark.audit import CommunicationLedger
+from shardspark.audit import CommunicationLedger, tensor_storage_bytes
 
 
 def test_single_rank_materialization_is_not_reported_as_network_traffic():
@@ -24,3 +24,29 @@ def test_opaque_control_and_tensor_payloads_are_separate():
     assert report['totals']['opaque_object_calls'] == 1
     assert report['totals']['submitted_tensor_bytes'] == 80
     assert report['events'] == []
+
+
+def test_storage_report_accounts_adam_state_and_gradient_lifecycle():
+    wrapped = FSDP(torch.nn.Linear(3, 2).double())
+    optimizer = torch.optim.AdamW(wrapped.parameters())
+    assert wrapped.storage_report(optimizer)['optimizer_bytes'] == 0
+    wrapped(torch.ones(4, 3, dtype=torch.float64)).square().mean().backward()
+    before = wrapped.storage_report(optimizer)
+    assert before['parameter_bytes'] == before['gradient_bytes'] == 64
+    optimizer.step()
+    state_bytes = sum(t.untyped_storage().nbytes() for t in optimizer.state[wrapped.flat_shard].values() if isinstance(t, torch.Tensor))
+    after = wrapped.storage_report(optimizer)
+    assert after['optimizer_bytes'] == state_bytes
+    assert after['unique_total_bytes'] == 128 + state_bytes
+    optimizer.zero_grad(set_to_none=True)
+    assert wrapped.storage_report(optimizer)['gradient_bytes'] == 0
+
+
+def test_storage_views_and_tied_names_are_not_double_counted():
+    from test_tied import TiedModel
+    data = torch.zeros(100)
+    assert tensor_storage_bytes([data[:2], data[10:20], data]) == 400
+    wrapped = FSDP(TiedModel().double())
+    report = wrapped.storage_report()
+    assert report['parameter_bytes'] == 21 * 8
+    assert report['parameter_aliases'] == [('head.weight', 'embedding.weight')]

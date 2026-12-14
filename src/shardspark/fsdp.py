@@ -24,7 +24,7 @@ from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
 from ._collectives import all_gather_shards, reduce_scatter_mean
 from ._tree import map_tree, tensor_leaves, tree_signature
-from .audit import CommunicationLedger
+from .audit import CommunicationLedger, state_tensors, tensor_storage_bytes
 
 
 @dataclass(frozen=True)
@@ -236,6 +236,31 @@ class FSDP(nn.Module):
     @property
     def communication_report(self):
         return self._ledger.report()
+
+    def storage_report(self, optimizer=None):
+        """Snapshot persistent allocations; excludes saved activations/temporaries.
+
+        This is neither peak memory nor a process RSS measurement. Category
+        totals may overlap for unusual optimizer views; unique_total_bytes
+        deduplicates storage across all reported categories.
+        """
+        if optimizer is not None:
+            self._check_optimizer(optimizer)
+        parameters = list(self.parameters())
+        gradients = [parameter.grad for parameter in parameters if parameter.grad is not None]
+        state = state_tensors(optimizer.state) if optimizer is not None else []
+        return {
+            'rank': self.rank, 'world_size': self.world_size,
+            'unique_model_elements': self.numel, 'local_owned_elements': self.local_numel,
+            'local_padding_elements': self.shard_size - self.local_numel,
+            'parameter_bytes': tensor_storage_bytes(parameters),
+            'gradient_bytes': tensor_storage_bytes(gradients),
+            'optimizer_bytes': tensor_storage_bytes(state),
+            'unique_total_bytes': tensor_storage_bytes(parameters + gradients + state),
+            'full_parameter_materialization_bytes': self.padded_numel * self.flat_shard.element_size(),
+            'parameter_aliases': list(self._aliases),
+            'scope': 'Persistent tensor allocations at call time; excludes Python state, backend buffers, activations and temporary full weights/gradients.',
+        }
 
     @property
     def collective_counts(self):

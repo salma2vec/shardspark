@@ -37,3 +37,15 @@ def tensor_storage_bytes(tensors):
         storage = tensor.untyped_storage()
         storages[(str(tensor.device), storage.data_ptr())] = storage.nbytes()
     return sum(storages.values())
+
+
+def state_tensors(value):
+    """Inspect tensor-bearing optimizer state without counting Python overhead."""
+    import torch
+    if isinstance(value, torch.Tensor):
+        return [value]
+    if isinstance(value, dict):
+        return [tensor for child in value.values() for tensor in state_tensors(child)]
+    if isinstance(value, (tuple, list)):
+        return [tensor for child in value for tensor in state_tensors(child)]
+    return []
