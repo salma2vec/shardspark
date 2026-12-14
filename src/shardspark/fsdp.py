@@ -511,7 +511,10 @@ class FSDP(nn.Module):
                     continue
                 if tensor.device.type != "cpu" or not bool(torch.isfinite(tensor).all()):
                     raise ValueError("optimizer checkpoint tensors must be finite CPU tensors")
-                if tensor.numel() != 1 and (tensor.shape != self.flat_shard.shape or tensor.dtype != self._dtype):
+                if key == "step":
+                    if tensor.numel() != 1 or float(tensor) < 0:
+                        raise ValueError("optimizer step must be a nonnegative scalar")
+                elif tensor.shape != self.flat_shard.shape or tensor.dtype != self._dtype:
                     raise ValueError("optimizer checkpoint elementwise tensor shape/dtype does not match shard")
                 if key in ("exp_avg_sq", "max_exp_avg_sq") and bool((tensor < 0).any()):
                     raise ValueError("optimizer second moments must be nonnegative")

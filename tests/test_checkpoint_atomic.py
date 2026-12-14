@@ -4,7 +4,7 @@ import torch
 from shardspark import FSDP
 
 
-@pytest.mark.parametrize('kind', ['optimizer_shape', 'optimizer_nan', 'second_moment', 'rng', 'mode', 'model_nan', 'metadata'])
+@pytest.mark.parametrize('kind', ['optimizer_shape', 'scalar_moment', 'optimizer_nan', 'second_moment', 'rng', 'mode', 'model_nan', 'metadata'])
 def test_rejected_checkpoint_preserves_model_optimizer_rng_and_mode(kind):
     torch.manual_seed(21)
     wrapped = FSDP(torch.nn.Linear(3, 2).double())
@@ -16,6 +16,7 @@ def test_rejected_checkpoint_preserves_model_optimizer_rng_and_mode(kind):
     bad['model']['flat_shard'].add_(10)
     state = bad['optimizer']['state'][0]
     if kind == 'optimizer_shape': state['exp_avg'] = torch.zeros(3, dtype=torch.float64)
+    if kind == 'scalar_moment': state['exp_avg'] = torch.zeros(1, dtype=torch.float64)
     if kind == 'optimizer_nan': state['exp_avg'][0] = float('nan')
     if kind == 'second_moment': state['exp_avg_sq'][0] = -1
     if kind == 'rng': bad['torch_rng_state'] = torch.ones(4)
