@@ -24,6 +24,7 @@ from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
 from ._collectives import all_gather_shards, reduce_scatter_mean
 from ._tree import map_tree, tensor_leaves, tree_signature
+from .audit import CommunicationLedger
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,9 @@ class _Gather(torch.autograd.Function):
         ctx.call = call
         owner._stats["all_gathers"] += 1
         call.gathers += 1
-        return all_gather_shards(shard, owner.world_size, owner._group)
+        result = all_gather_shards(shard, owner.world_size, owner._group)
+        owner._record_gather(shard, "forward" if call.gathers == 1 else "recompute")
+        return result
 
     @staticmethod
     @once_differentiable
@@ -70,6 +73,9 @@ class _Gather(torch.autograd.Function):
             full_gradient.contiguous(), owner.rank, owner.world_size, owner._group
         )
         owner._stats["reduce_scatters"] += 1
+        owner._ledger.record("reduce", "backward", calls=owner.world_size if owner.world_size > 1 else 0,
+                             operand_bytes=full_gradient.numel() * full_gradient.element_size() if owner.world_size > 1 else 0,
+                             result_bytes=local_gradient.numel() * local_gradient.element_size())
         call.finished = True
         owner._pending = None
         return local_gradient, None, None
@@ -112,12 +118,13 @@ class FSDP(nn.Module):
     initialized process group, the wrapper operates as a one-rank reference.
     """
 
-    def __init__(self, module: nn.Module):
+    def __init__(self, module: nn.Module, *, record_communication=False):
         super().__init__()
         self._group = dist.group.WORLD if dist.is_initialized() else None
         self.world_size = dist.get_world_size() if self._group is not None else 1
         self.rank = dist.get_rank() if self._group is not None else 0
         self._pending = None
+        self._ledger = CommunicationLedger(record_communication)
         self._stats = {"all_gathers": 0, "reduce_scatters": 0}
 
         parameters = []
@@ -186,6 +193,7 @@ class FSDP(nn.Module):
         flat[:self.numel].copy_(torch.cat([p.detach().reshape(-1) for _, p in unique_parameters]))
         if self.world_size > 1:
             dist.broadcast(flat, src=0, group=self._group)
+            self._ledger.record("broadcast", "initialize", calls=1, operand_bytes=flat.numel() * flat.element_size())
         self.flat_shard = nn.Parameter(flat.chunk(self.world_size)[self.rank].clone())
         # Not registered as a child: optimizers/state_dict must see only the
         # local shard, not even the template's storage-free meta parameters.
@@ -211,6 +219,7 @@ class FSDP(nn.Module):
         if self.world_size > 1:
             gathered = [None] * self.world_size
             dist.all_gather_object(gathered, local, group=self._group)
+            self._ledger.record("object_preflight", operation, calls=1, opaque=True)
         errors = [f"rank {i}: {x['error']}" for i, x in enumerate(gathered) if x["error"]]
         if errors:
             raise ValueError("; ".join(errors))
@@ -218,6 +227,15 @@ class FSDP(nn.Module):
             raise RuntimeError("ranks called different collective operations")
         if any(x["details"] != details for x in gathered):
             raise ValueError(f"ranks disagree on the {operation} contract")
+
+    def _record_gather(self, shard, phase):
+        self._ledger.record("all_gather", phase, calls=int(self.world_size > 1),
+                            operand_bytes=shard.numel() * shard.element_size() if self.world_size > 1 else 0,
+                            result_bytes=shard.numel() * shard.element_size() * self.world_size)
+
+    @property
+    def communication_report(self):
+        return self._ledger.report()
 
     @property
     def collective_counts(self):
@@ -331,6 +349,7 @@ class FSDP(nn.Module):
         total = gradient[:self.local_numel].double().square().sum()
         if self.world_size > 1:
             dist.all_reduce(total, op=dist.ReduceOp.SUM, group=self._group)
+            self._ledger.record("all_reduce", "clip_grad_norm", calls=1, operand_bytes=total.element_size())
         norm = total.sqrt()
         if error_if_nonfinite and not torch.isfinite(norm):
             raise ValueError("the global gradient norm is non-finite")
@@ -372,6 +391,7 @@ class FSDP(nn.Module):
         """Collective: export ordinary unflattened weights, without padding."""
         self._contract("full_state_dict", "finish backward first" if self._pending else None, rank0_only)
         full = all_gather_shards(self.flat_shard, self.world_size, self._group)
+        self._record_gather(self.flat_shard, "full_state_dict")
         if rank0_only and self.rank != 0:
             return {}
         state = {s.name: full.narrow(0, s.offset, s.numel).view(s.shape).clone() for s in self._specs}
@@ -410,6 +430,7 @@ class FSDP(nn.Module):
         self._contract("load_full_state_dict", error)
         if self.world_size > 1:
             dist.broadcast(full, src=0, group=self._group)
+            self._ledger.record("broadcast", "load_full_state_dict", calls=1, operand_bytes=full.numel() * full.element_size())
         self.flat_shard.copy_(full.chunk(self.world_size)[self.rank])
         self.zero_grad(set_to_none=True)
 
