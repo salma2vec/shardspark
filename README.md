@@ -1,28 +1,27 @@
 # ShardSpark
 
-Fully sharded data-parallel training, implemented from the collectives up in PyTorch.
+An inspectable CPU implementation of fully sharded training, with tied weights, structured model calls and explicit communication accounting.
 
-ShardSpark partitions parameters, gradients, and elementwise optimizer state across CPU/Gloo ranks. Each rank owns a padded flat shard. Forward gathers the weights and calls the model functionally; backward replays the forward, then averages and distributes gradients through owner-wise SUM reductions. Only the owned parameter and gradient shards persist between steps.
+ShardSpark stores one unique parameter shard per rank. A functional forward gathers temporary full weights; checkpoint recomputation regathers them for backward, then owner-directed reductions average and shard the gradients. Identity-tied parameters share one flat interval and optimizer state. Nested tensor inputs, keyword arguments and tensor-tree outputs retain their structure through recomputation.
 
-The implementation includes microbatch accumulation, global gradient clipping, rank-local model/optimizer/RNG checkpoints, and full-model import/export. It is independent code, not a wrapper around PyTorch FSDP.
+The implementation checks cross-rank contracts before tensor collectives. Local model/optimizer/RNG checkpoints validate before restoration; portable full-model checkpoints retain and check tied aliases. Communication reports distinguish backend calls from local operand bytes. Storage reports deduplicate actual persistent allocations and include padding.
 
 ## Run
 
-Python 3.11 is covered by CI. Run from the repository root:
+Python 3.10+ / CPU PyTorch 2.5+ / Gloo. The recorded environment uses PyTorch 2.15.0.
 
 ```bash
-python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -e '.[test]'
-python -m torch.distributed.run --standalone --nproc-per-node=2 examples/train_mlp.py --steps 20
 python -m pytest -q
+python -m shardspark.experiment --output artifacts/one-rank.json
+python -m torch.distributed.run --standalone --nproc-per-node=2 \
+  --module shardspark.experiment --output artifacts/two-rank.json
 ```
 
-A direct `python examples/train_mlp.py --steps 20` runs the single-process reference. Tiny causal and masked-token Transformer examples are also included.
+Build the optimizer after wrapping: `optimizer = torch.optim.AdamW(FSDP(model).parameters())`. Retain the wrapper for forward calls.
 
-## Verified behavior
+## Evidence and scope
 
-[CI passed all 20 tests](https://github.com/salma2vec/shardspark/actions/runs/49376175972), including real two-rank comparisons against an unsharded float64 model across AdamW updates, accumulation, clipping, padding, and checkpoint restoration. All three examples passed with two ranks; an installed-wheel smoke test passed outside the checkout.
+Tests compare outputs, gradients, AdamW updates and checkpoint continuation against an unsharded float64 reference. Three real two-rank tests cover accumulation, uneven shards, tied models, structured calls and synchronized failures. CI also records the complete distributed audit. The [single-rank reference](examples/results/single-rank-audit.json) is retained separately.
 
-Use equal-sized rank batches, untied dense trainable float32/64 parameters, a replayable forward without registered buffers, and one tensor output. Create one optimizer group after wrapping. Full parameters and local gradients still exist transiently; this whole-model CPU reference measures correctness, with no GPU throughput or peak-memory result.
-
-Implementation: [FSDP lifecycle](src/shardspark/fsdp.py) / [collectives](src/shardspark/_collectives.py). References: [PyTorch collectives](https://docs.pytorch.org/docs/stable/distributed.html), [functional calls](https://docs.pytorch.org/docs/stable/generated/torch.func.functional_call.html), [checkpointing](https://docs.pytorch.org/docs/stable/checkpoint.html), and [FSDP](https://docs.pytorch.org/docs/stable/fsdp.html). [MIT license](LICENSE).
+This is one blocking sharding group for dense trainable CPU parameters. It does not support buffers, GPU/NCCL, mixed precision or optimizer resharding. Operand bytes are not network traffic; persistent allocation counts are not peak memory. Read the [execution contract and research context](docs/distributed-contract.md). [MIT license](LICENSE).

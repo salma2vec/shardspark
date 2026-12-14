@@ -34,6 +34,12 @@ jobs:
           python -m torch.distributed.run --standalone --nproc-per-node=2 examples/train_mlp.py --steps 3
           python -m torch.distributed.run --standalone --nproc-per-node=2 examples/train_gpt_tiny.py --steps 1
           python -m torch.distributed.run --standalone --nproc-per-node=2 examples/train_bert_tiny.py --steps 1
+      - name: Record tied-model distributed communication and storage audit
+        run: python -m torch.distributed.run --standalone --nproc-per-node=2 --module shardspark.experiment --steps 3 --output artifacts/two-rank-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributed-audit
+          path: artifacts/two-rank-audit.json
       - name: Build and smoke-test installed wheel outside the checkout
         run: |
           python -m build --wheel
