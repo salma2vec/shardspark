@@ -407,6 +407,8 @@ class FSDP(nn.Module):
         if (not isinstance(shard, torch.Tensor) or shard.shape != self.flat_shard.shape
                 or shard.dtype != self._dtype or shard.device.type != "cpu"):
             raise ValueError("local checkpoint shard shape/dtype does not match")
+        if not bool(torch.isfinite(shard).all()) or bool((shard[self.local_numel:] != 0).any()):
+            raise ValueError("local checkpoint must be finite with zero padding")
         result = super().load_state_dict(state_dict, strict=True, assign=False)
         self.zero_grad(set_to_none=True)
         return result
@@ -449,6 +451,8 @@ class FSDP(nn.Module):
                     if (not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != spec.shape
                             or tensor.dtype != self._dtype or tensor.device.type != "cpu"):
                         raise ValueError(f"full checkpoint shape/dtype/device mismatch: {spec.name}")
+                    if not bool(torch.isfinite(tensor).all()):
+                        raise ValueError(f"non-finite full checkpoint tensor: {spec.name}")
                     full.narrow(0, spec.offset, spec.numel).copy_(tensor.reshape(-1))
             except (ValueError, TypeError, RuntimeError) as exc:
                 error = str(exc)
@@ -480,11 +484,46 @@ class FSDP(nn.Module):
         })
 
     def load_local_checkpoint(self, checkpoint_state, optimizer):
+        """Validate all components before replacing live state; rollback on errors."""
         self._check_optimizer(optimizer)
+        if self._pending is not None or self.flat_shard.grad is not None:
+            raise RuntimeError("restore between steps, after zero_grad(set_to_none=True)")
+        if not isinstance(checkpoint_state, dict) or set(checkpoint_state) != {
+                "model", "optimizer", "optimizer_type", "torch_rng_state", "training"}:
+            raise ValueError("invalid checkpoint fields")
         expected = type(optimizer).__module__ + "." + type(optimizer).__qualname__
-        if checkpoint_state.get("optimizer_type") != expected:
+        if checkpoint_state["optimizer_type"] != expected:
             raise ValueError("checkpoint optimizer type does not match")
-        self.load_state_dict(checkpoint_state["model"])
-        optimizer.load_state_dict(copy.deepcopy(checkpoint_state["optimizer"]))
-        torch.set_rng_state(checkpoint_state["torch_rng_state"])
-        self.train(checkpoint_state["training"])
+        if type(checkpoint_state["training"]) is not bool:
+            raise ValueError("checkpoint training mode must be boolean")
+        rng = checkpoint_state["torch_rng_state"]
+        try:
+            torch.Generator().set_state(rng)
+        except (TypeError, RuntimeError) as exc:
+            raise ValueError("invalid CPU RNG state") from exc
+        # Optimizer loaders may defer bad tensor shapes until step(). Check an
+        # isolated copy and inspect elementwise state before touching live data.
+        trial = copy.deepcopy(optimizer)
+        trial.load_state_dict(copy.deepcopy(checkpoint_state["optimizer"]))
+        for state in trial.state.values():
+            for key, tensor in state.items():
+                if not isinstance(tensor, torch.Tensor):
+                    continue
+                if tensor.device.type != "cpu" or not bool(torch.isfinite(tensor).all()):
+                    raise ValueError("optimizer checkpoint tensors must be finite CPU tensors")
+                if tensor.numel() != 1 and (tensor.shape != self.flat_shard.shape or tensor.dtype != self._dtype):
+                    raise ValueError("optimizer checkpoint elementwise tensor shape/dtype does not match shard")
+                if key in ("exp_avg_sq", "max_exp_avg_sq") and bool((tensor < 0).any()):
+                    raise ValueError("optimizer second moments must be nonnegative")
+        before = self.local_checkpoint(optimizer)
+        try:
+            self.load_state_dict(checkpoint_state["model"])
+            optimizer.load_state_dict(copy.deepcopy(checkpoint_state["optimizer"]))
+            torch.set_rng_state(rng)
+            self.train(checkpoint_state["training"])
+        except Exception:
+            self.load_state_dict(before["model"])
+            optimizer.load_state_dict(before["optimizer"])
+            torch.set_rng_state(before["torch_rng_state"])
+            self.train(before["training"])
+            raise
