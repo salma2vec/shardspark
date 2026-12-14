@@ -329,10 +329,13 @@ class FSDP(nn.Module):
         return norm
 
     def get_extra_state(self):
-        return {"version": 1, "rank": self.rank, "world_size": self.world_size,
-                "numel": self.numel, "shard_size": self.shard_size,
-                "dtype": str(self._dtype),
-                "parameters": [(s.name, s.shape, s.offset, s.numel) for s in self._specs]}
+        state = {"version": 2 if self._aliases else 1, "rank": self.rank, "world_size": self.world_size,
+                 "numel": self.numel, "shard_size": self.shard_size,
+                 "dtype": str(self._dtype),
+                 "parameters": [(s.name, s.shape, s.offset, s.numel) for s in self._specs]}
+        if self._aliases:
+            state["aliases"] = self._aliases
+        return state
 
     def set_extra_state(self, state):
         if state != self.get_extra_state():
@@ -361,7 +364,10 @@ class FSDP(nn.Module):
         full = all_gather_shards(self.flat_shard, self.world_size, self._group)
         if rank0_only and self.rank != 0:
             return {}
-        return {s.name: full.narrow(0, s.offset, s.numel).view(s.shape).clone() for s in self._specs}
+        state = {s.name: full.narrow(0, s.offset, s.numel).view(s.shape).clone() for s in self._specs}
+        for alias, canonical in self._aliases:
+            state[alias] = state[canonical]
+        return state
 
     @torch.no_grad()
     def load_full_state_dict(self, state: Mapping[str, torch.Tensor] | None):
@@ -374,8 +380,15 @@ class FSDP(nn.Module):
         full = torch.zeros(self.padded_numel, dtype=self._dtype)
         if self.rank == 0 and error is None:
             try:
-                if state is None or set(state) != {s.name for s in self._specs}:
+                names = {s.name for s in self._specs} | {alias for alias, _ in self._aliases}
+                if state is None or set(state) != names:
                     raise ValueError("full checkpoint parameter names do not match")
+                for alias, canonical in self._aliases:
+                    left, right = state[alias], state[canonical]
+                    if (not isinstance(left, torch.Tensor) or not isinstance(right, torch.Tensor)
+                            or left.dtype != right.dtype or left.shape != right.shape
+                            or left.device != right.device or not torch.equal(left, right)):
+                        raise ValueError(f"tied checkpoint aliases disagree: {alias}, {canonical}")
                 for spec in self._specs:
                     tensor = state[spec.name]
                     if (not isinstance(tensor, torch.Tensor) or tuple(tensor.shape) != spec.shape
