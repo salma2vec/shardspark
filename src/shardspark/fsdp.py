@@ -103,7 +103,7 @@ class FSDP(nn.Module):
     with meta tensors, and only ``flat_shard`` is registered on this wrapper.
 
     Supported: dense, identity-tied or untied, trainable float32/float64 CPU parameters; no
-    buffers; CPU tensor trees and scalar keyword arguments; one tensor output; all parameters
+    buffers; CPU tensor trees and scalar keyword arguments; tensor-tree outputs; all parameters
     participating in each forward. Gradient accumulation uses one backward per
     microbatch. The module's forward must be side-effect free and replayable.
     Torch CPU RNG (e.g. dropout) is preserved during recomputation.
@@ -251,16 +251,20 @@ class FSDP(nn.Module):
                                  tie_weights=False, strict=True)
         if full._version != version:
             raise ValueError("forward must not mutate parameters")
-        if not isinstance(output, torch.Tensor):
-            raise ValueError("forward must return one tensor")
-        if output.untyped_storage().data_ptr() == full.untyped_storage().data_ptr():
-            raise ValueError("the output must not alias parameter storage")
-        return _RecomputeAnchor.apply(output, full) if torch.is_grad_enabled() else output
+        leaves = tensor_leaves(output)
+        if not leaves:
+            raise ValueError("forward must return at least one tensor")
+        for tensor in leaves:
+            if tensor.untyped_storage().data_ptr() == full.untyped_storage().data_ptr():
+                raise ValueError("the output must not alias parameter storage")
+        if torch.is_grad_enabled():
+            return map_tree(output, lambda tensor: _RecomputeAnchor.apply(tensor, full))
+        return output
 
     @staticmethod
     def _unused_parameters(output, expected_nodes):
         reached = set()
-        stack = [output.grad_fn]
+        stack = [tensor.grad_fn for tensor in tensor_leaves(output)]
         while stack:
             node = stack.pop()
             if node is None or node in reached:
@@ -305,7 +309,7 @@ class FSDP(nn.Module):
         finally:
             call.parameter_nodes.clear()
         try:
-            output_signature = (tuple(output.shape), str(output.dtype)) if isinstance(output, torch.Tensor) else None
+            output_signature = tree_signature(output) if output is not None else None
             self._contract("forward_result", error, output_signature)
         except Exception:
             self._pending = None
