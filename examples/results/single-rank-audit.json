@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "seed": 37,
+  "world_size": 1,
+  "global_batch_size": 4,
+  "data_sha256": "b48abee55052895f8feba449e4f7a63ab60e4fb787bfff2df891faffdc29bfb9",
+  "unique_parameter_count": 21,
+  "ranks": [
+    {
+      "rank": 0,
+      "steps": [
+        {
+          "step": 1,
+          "gradient_max_abs_error": 1.1102230246251565e-16,
+          "parameter_max_abs_error": 0.0,
+          "wrapped_forward_backward_seconds": 0.008366387999558356,
+          "storage_after_zero_grad": {
+            "rank": 0,
+            "world_size": 1,
+            "unique_model_elements": 21,
+            "local_owned_elements": 21,
+            "local_padding_elements": 0,
+            "parameter_bytes": 168,
+            "gradient_bytes": 0,
+            "optimizer_bytes": 340,
+            "unique_total_bytes": 508,
+            "full_parameter_materialization_bytes": 168,
+            "parameter_aliases": [
+              [
+                "head.weight",
+                "embedding.weight"
+              ]
+            ],
+            "scope": "Persistent tensor allocations at call time; excludes Python state, backend buffers, activations and temporary full weights/gradients."
+          }
+        },
+        {
+          "step": 2,
+          "gradient_max_abs_error": 1.1102230246251565e-16,
+          "parameter_max_abs_error": 1.1102230246251565e-16,
+          "wrapped_forward_backward_seconds": 0.004126482999708969,
+          "storage_after_zero_grad": {
+            "rank": 0,
+            "world_size": 1,
+            "unique_model_elements": 21,
+            "local_owned_elements": 21,
+            "local_padding_elements": 0,
+            "parameter_bytes": 168,
+            "gradient_bytes": 0,
+            "optimizer_bytes": 340,
+            "unique_total_bytes": 508,
+            "full_parameter_materialization_bytes": 168,
+            "parameter_aliases": [
+              [
+                "head.weight",
+                "embedding.weight"
+              ]
+            ],
+            "scope": "Persistent tensor allocations at call time; excludes Python state, backend buffers, activations and temporary full weights/gradients."
+          }
+        },
+        {
+          "step": 3,
+          "gradient_max_abs_error": 1.1102230246251565e-16,
+          "parameter_max_abs_error": 1.1102230246251565e-16,
+          "wrapped_forward_backward_seconds": 0.003697771999213728,
+          "storage_after_zero_grad": {
+            "rank": 0,
+            "world_size": 1,
+            "unique_model_elements": 21,
+            "local_owned_elements": 21,
+            "local_padding_elements": 0,
+            "parameter_bytes": 168,
+            "gradient_bytes": 0,
+            "optimizer_bytes": 340,
+            "unique_total_bytes": 508,
+            "full_parameter_materialization_bytes": 168,
+            "parameter_aliases": [
+              [
+                "head.weight",
+                "embedding.weight"
+              ]
+            ],
+            "scope": "Persistent tensor allocations at call time; excludes Python state, backend buffers, activations and temporary full weights/gradients."
+          }
+        }
+      ],
+      "communication": {
+        "totals": {
+          "all_gather_events": 16,
+          "backend_calls": 0,
+          "submitted_tensor_bytes": 0,
+          "result_tensor_bytes": 3696,
+          "opaque_object_calls": 0,
+          "reduce_events": 6
+        },
+        "events": [
+          {
+            "operation": "all_gather",
+            "phase": "full_state_dict",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "full_state_dict",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "full_state_dict",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "forward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "recompute",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "reduce",
+            "phase": "backward",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          },
+          {
+            "operation": "all_gather",
+            "phase": "full_state_dict",
+            "backend_calls": 0,
+            "submitted_tensor_bytes": 0,
+            "result_tensor_bytes": 168,
+            "opaque_object_payload": false
+          }
+        ],
+        "scope": "Local tensor operands/results submitted to backend APIs; not wire bytes. Object preflight payloads are counted as calls only. Single-rank copies have zero backend calls."
+      }
+    }
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "threads": 1,
+    "device": "cpu",
+    "backend": "none"
+  },
+  "timing_scope": "Wrapper forward/backward only; excludes optimizer, reference oracle, checkpoint exports and final report gathering. No speedup comparison.",
+  "accounting_scope": "Wrapper tensor operands/results and persistent allocations only. Report gathering, Python memory and peak/transient allocations are excluded."
+}
