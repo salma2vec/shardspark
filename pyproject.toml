@@ -1,15 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "shardspark"
-version = "0.1.0"
-authors = [{ name = "Your Name", email = "dev@example.com" }]
-description = "A teaching‑grade mini‑FSDP wrapper for PyTorch (single‑node multi‑GPU)."
+version = "0.2.0"
+description = "An educational CPU/Gloo fully sharded data-parallel training implementation"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
-  "torch>=2.2",
-  "numpy",
+license = {text = "MIT"}
+authors = [{name = "Salma Shaik"}]
+dependencies = ["torch>=2.5"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
-[build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Repository = "https://github.com/salma2vec/shardspark"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["distributed: starts real two-process CPU/Gloo workers; requires local TCP sockets"]
