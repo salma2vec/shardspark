@@ -18,7 +18,7 @@ python -m torch.distributed.run --standalone --nproc-per-node=2 \
   --module shardspark.experiment --output artifacts/two-rank.json
 ```
 
-Build the optimizer after wrapping: `optimizer = torch.optim.AdamW(FSDP(model).parameters())`. Retain the wrapper for forward calls.
+Retain the wrapper for forward calls and create the optimizer afterward: `wrapped = FSDP(model)`; `optimizer = torch.optim.AdamW(wrapped.parameters())`.
 
 ## Evidence and scope
 

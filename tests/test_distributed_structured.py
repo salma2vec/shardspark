@@ -61,6 +61,14 @@ def worker(rank, rendezvous):
         assert all(e['backend_calls'] == 2 for e in reductions)
         assert wrapped.storage_report(optimizer)['parameter_bytes'] == 88
         saved = wrapped.local_checkpoint(optimizer)
+        if rank == 1:
+            import copy
+            bad = copy.deepcopy(saved)
+            bad['optimizer']['state'][0]['exp_avg'][-1] = 1
+            with pytest.raises(ValueError, match='padding'):
+                wrapped.load_local_checkpoint(bad, optimizer)
+        with pytest.raises(ValueError, match='rank 1.*record_communication'):
+            FSDP(TiedStructured().double(), record_communication=True if rank == 0 else 'invalid')
         resumed = FSDP(TiedStructured().double())
         resumed_opt = torch.optim.AdamW(resumed.parameters(), lr=.9)
         resumed.load_local_checkpoint(saved, resumed_opt)

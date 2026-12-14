@@ -124,7 +124,7 @@ class FSDP(nn.Module):
         self.world_size = dist.get_world_size() if self._group is not None else 1
         self.rank = dist.get_rank() if self._group is not None else 0
         self._pending = None
-        self._ledger = CommunicationLedger(record_communication)
+        self._ledger = CommunicationLedger(record_communication is True)
         self._stats = {"all_gathers": 0, "reduce_scatters": 0}
 
         parameters = []
@@ -133,6 +133,8 @@ class FSDP(nn.Module):
         unique_parameters = []
         error = None
         try:
+            if type(record_communication) is not bool:
+                raise ValueError("record_communication must be a boolean")
             if self._group is not None and dist.get_backend(self._group) != "gloo":
                 raise ValueError("only the default Gloo process group is supported")
             if not isinstance(module, nn.Module) or isinstance(module, FSDP):
@@ -516,6 +518,8 @@ class FSDP(nn.Module):
                         raise ValueError("optimizer step must be a nonnegative scalar")
                 elif tensor.shape != self.flat_shard.shape or tensor.dtype != self._dtype:
                     raise ValueError("optimizer checkpoint elementwise tensor shape/dtype does not match shard")
+                elif bool((tensor[self.local_numel:] != 0).any()):
+                    raise ValueError("optimizer checkpoint padding must be zero")
                 if key in ("exp_avg_sq", "max_exp_avg_sq") and bool((tensor < 0).any()):
                     raise ValueError("optimizer second moments must be nonnegative")
         before = self.local_checkpoint(optimizer)

@@ -1,4 +1,5 @@
 import torch
+import pytest
 from shardspark import FSDP
 from shardspark.audit import CommunicationLedger, tensor_storage_bytes
 
@@ -50,3 +51,8 @@ def test_storage_views_and_tied_names_are_not_double_counted():
     report = wrapped.storage_report()
     assert report['parameter_bytes'] == 21 * 8
     assert report['parameter_aliases'] == [('head.weight', 'embedding.weight')]
+
+
+def test_invalid_trace_flag_uses_constructor_contract():
+    with pytest.raises(ValueError, match='record_communication'):
+        FSDP(torch.nn.Linear(3, 2), record_communication='invalid')
